@@ -1,9 +1,14 @@
 """Routes: auth, eval token, MCP Streamable HTTP, Genie chat, UI."""
 import hashlib, hmac, json, os
 from fastapi import Header, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse
 from app import TOOLS, ToolError, app, auth, call_tool, new_user, users
 from agent import run_agent
+
+app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"],
+                   allow_headers=["*"],
+                   expose_headers=["Mcp-Session-Id", "MCP-Protocol-Version"])
 
 sessions = {}
 
