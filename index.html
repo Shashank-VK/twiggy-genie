@@ -1,0 +1,62 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Twiggy Genie — order food from any AI assistant, over MCP</title>
+<style>
+body{font-family:system-ui,sans-serif;margin:0;background:#fff7ed;color:#1c1917}
+header{background:#ea580c;color:#fff;padding:16px 20px}header h1{margin:0;font-size:26px}
+main{display:grid;grid-template-columns:1fr 340px;gap:16px;padding:16px;max-width:1100px;margin:auto}
+@media(max-width:760px){main{grid-template-columns:1fr}}
+.card{background:#fff;border:1px solid #fed7aa;border-radius:14px;padding:14px}
+#chat{height:380px;overflow:auto;display:flex;flex-direction:column;gap:8px}
+.msg{padding:9px 12px;border-radius:12px;max-width:85%;white-space:pre-wrap}
+.me{background:#ffedd5;align-self:flex-end}.bot{background:#f5f5f4;align-self:flex-start}
+.trace{font-size:12px;color:#57534e;background:#fafaf9;border:1px dashed #d6d3d1;border-radius:8px;padding:6px}
+input,select,button{padding:9px;border-radius:9px;border:1px solid #d6d3d1;font-size:15px}
+button{background:#ea580c;color:#fff;border:0;cursor:pointer}
+.row{display:flex;gap:8px}.row input{flex:1}
+label{font-size:13px;display:block;margin-top:8px}
+</style></head><body>
+<header><h1>🧞 Twiggy Genie</h1><div>Order food by chatting. Same MCP tools any AI assistant uses. Guardrails in code: allergens &amp; diet can never slip through.</div></header>
+<main>
+<section class="card">
+<div id="auth">
+<h3>Your profile (guardrails use this)</h3>
+<label>Diet <select id="diet"><option>veg</option><option>jain</option><option>eggetarian</option><option>nonveg</option></select></label>
+<label>Allergens (comma separated) <input id="allergens" value="peanut"></label>
+<label>City <select id="city"><option>Bengaluru</option><option>Mumbai</option><option>Delhi</option><option>Hyderabad</option><option>Chennai</option><option>Pune</option></select></label>
+<label>Budget Rs <input id="budget" type="number" value="500"></label>
+<p><button onclick="start()">Start ordering</button></p>
+</div>
+<div id="chat"></div>
+<div class="row"><input id="msg" placeholder="Try: spicy paneer under 300" onkeydown="if(event.key==='Enter')send()">
+<button onclick="send()">Send</button></div>
+<p style="font-size:13px">Try: “search restaurants” · “biryani under 350” · “make it two” · “swap the paneer for mushroom” · “confirm” · “track my order” · “reorder my usual”</p>
+</section>
+<aside class="card"><h3>🛒 Live cart</h3><div id="cart">Empty</div>
+<h3>MCP endpoint</h3><p style="font-size:13px">POST <code>/mcp</code> (Streamable HTTP, JSON-RPC)<br>Tools: search_restaurants, get_menu, add_to_cart, view_cart, preview_order, place_order, track_order, reorder_last<br>Token: POST <code>/api/eval/token</code></p></aside>
+</main>
+<script>
+let token=null;
+const chat=document.getElementById('chat');
+function add(cls,text){const d=document.createElement('div');d.className='msg '+cls;d.textContent=text;chat.appendChild(d);chat.scrollTop=chat.scrollHeight;}
+function renderCart(c){const el=document.getElementById('cart');
+ if(!c||!c.items.length){el.textContent='Empty';return;}
+ el.innerHTML=c.items.map(i=>`${i.qty}× ${i.name} — Rs ${i.line_total}`).join('<br>')
+  +`<hr><b>Total Rs ${c.total}</b>`+(c.budget_warning?`<br>⚠️ ${c.budget_warning}`:'');}
+async function start(){
+ const body={diet:diet.value,city:city.value,budget:+budget.value||null,
+  allergens:allergens.value.split(',').map(s=>s.trim()).filter(Boolean)};
+ const r=await fetch('/api/eval/token',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+ const j=await r.json();token=j.token;
+ add('bot',`Hi! Profile set: ${body.diet}, allergens ${body.allergens.join(', ')||'none'}, ${body.city}, budget Rs ${body.budget}. What are you craving?`);
+}
+async function send(){
+ if(!token)await start();
+ const m=msg.value.trim();if(!m)return;msg.value='';add('me',m);
+ const r=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({message:m})});
+ const j=await r.json();add('bot',j.reply||JSON.stringify(j));
+ if(j.tool_trace&&j.tool_trace.length){const t=document.createElement('div');t.className='trace';
+  t.textContent='Tool calls: '+j.tool_trace.map(x=>x.tool+(x.ok?' ✓':' ✗ '+x.error)).join(' → ');chat.appendChild(t);}
+ renderCart(j.cart);chat.scrollTop=chat.scrollHeight;
+}
+</script></body></html>
