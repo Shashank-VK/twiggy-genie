@@ -1,3 +1,5 @@
+> HISTORICAL: notes on the original brief dataset (13 unique texts). Current evals use 40 unique texts in data/intents.json; see evals/RESULTS.md.
+
 # Intent Notes — `twiggy_genie_v1/intents.json`
 
 Source inspected: `~/workspace/twiggy-genie/data/twiggy_genie_v1/intents.json` (all 40 records, ids 1–40). No app code was inspected or changed for these notes.

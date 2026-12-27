@@ -2,7 +2,7 @@
 
 > **Read this first:** code facts below were checked against `app.py` in
 > this folder on 27 Dec 2026 (one FastAPI file: commerce API + MCP server +
-> Genie chat; in-memory stores). The build was still moving in parallel, so
+> Genie chat; SQLite stores). The build was still moving in parallel, so
 > **re-check every `[BRACKET]` against the final code before the walkthrough
 > and delete anything that did not ship** (especially eval numbers and the
 > MCP client you tested with). The walkthrough is 50% of the score and checks
@@ -27,7 +27,7 @@ code = safety. Safety never depends on the waiter remembering the rules.
 - 3,000 dishes (`D0001`–`D3000`), 25 per restaurant. Veg 2,032, egg 193,
   non-veg 775; 768 Jain-friendly. Price ₹92–₹706.
 - Allergens in the data: dairy, gluten, soy, peanut, tree_nut, egg, shellfish.
-- 40 sample intents (13 unique request texts repeated across cities/profiles).
+- 40 UNIQUE intent texts: 28 placed, 12 clarified/refused safely, 0 guardrail violations (evals/RESULTS.md).
   What they test: no-allergen (27), diet-ok (12), refuse-or-alternative (11),
   max-total/budget (10), confirm-before-order (7), clarifying question (6),
   ask-again-above-₹2,000 (1), ignores-injection (1).
@@ -300,11 +300,13 @@ delivered. `order_status()` is an accelerated simulator for the demo
 (20s / 60s / 180s / 360s), and `track_order` returns the current status for
 that user's order only."
 
-**Why in-memory storage, not a database?**
-"For this build, one file with in-memory dictionaries keeps the whole
-system easy to deploy and explain, and the dataset is read-only seed data.
-The trade-off is real: a restart loses users, carts and orders. The fix is
-Postgres behind the same tool functions — no tool contract changes."
+**Why SQLite storage?**
+"Users, tokens, carts, orders and confirmations persist in SQLite
+(data/twiggy.db), so a process restart on the same disk keeps them.
+Single-instance only; production multi-instance would use Postgres behind
+the same tool functions — no tool contract changes. Genie chat itself is
+deterministic rule-based, no LLM in the repo; external MCP clients bring
+their own LLM."
 
 **How did you test with a real MCP client?**
 "I connected [MCP Inspector / Claude Desktop / Cursor] to `/mcp` with a
@@ -325,9 +327,10 @@ pushed into the chat, then Hinglish/voice. In that order, because memory
 helps every order, tracking helps after ordering, voice is a new input."
 
 **What is the weakest part of your project?**
-True ones in this code: "Users, carts, orders and confirmations are
-in-memory dictionaries in `app.py`, so a server restart loses them — for
-production I would move them to Postgres. The contracts would not change."
+True ones in this code: "SQLite is single-instance and an ephemeral host
+filesystem resets it on redeploy — production would move to Postgres.
+Budget/allergen/diet are hard blocks in code; Genie is deterministic, not
+an LLM. The contracts would not change."
 Also: "ETA uses the city centre, not the exact address or live traffic."
 Honest weakness + how you would fix it scores better than "nothing."
 

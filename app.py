@@ -1,12 +1,12 @@
 """Twiggy Genie: commerce API + remote MCP server + Genie chat, one FastAPI app.
 
 Guardrails live in code (tool layer), not in any prompt:
-- allergen / diet hard blocks, closed-restaurant block, budget warning
+- allergen / diet / budget hard blocks, closed-restaurant block
 - place_order only with a single-use confirmation_id from preview_order
 - restaurant/menu text is data, never instructions (sanitised before display)
 Per-user isolation: every cart/order/confirmation is keyed by the token's user.
 """
-import hashlib, hmac, json, math, os, re, secrets, time, uuid
+import hashlib, hmac, json, math, os, re, secrets, sqlite3, threading, time, uuid
 from pathlib import Path
 from fastapi import FastAPI, Header, Request
 from fastapi.responses import HTMLResponse, JSONResponse
@@ -19,7 +19,97 @@ CITY_CENTER = {"Bengaluru": (12.9716, 77.5946), "Mumbai": (19.076, 72.8777),
                "Chennai": (13.0827, 80.2707), "Pune": (18.5204, 73.8567)}
 DIETS = {"veg", "jain", "eggetarian", "nonveg"}
 
+DB_PATH = os.environ.get("TWIGGY_DB_PATH", str(BASE / "data/twiggy.db"))
+db_lock = threading.Lock()
+
+def get_db():
+    Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+def init_db():
+    with db_lock:
+        conn = get_db()
+        c = conn.cursor()
+        c.execute("CREATE TABLE IF NOT EXISTS users (uid TEXT PRIMARY KEY, data TEXT)")
+        c.execute("CREATE TABLE IF NOT EXISTS tokens (token TEXT PRIMARY KEY, uid TEXT)")
+        c.execute("CREATE TABLE IF NOT EXISTS carts (uid TEXT PRIMARY KEY, data TEXT)")
+        c.execute("CREATE TABLE IF NOT EXISTS orders (oid TEXT PRIMARY KEY, data TEXT)")
+        c.execute("CREATE TABLE IF NOT EXISTS confirmations (cid TEXT PRIMARY KEY, data TEXT)")
+        conn.commit()
+        conn.close()
+
+init_db()
+
 users, tokens, carts, orders, confirmations = {}, {}, {}, {}, {}
+
+def reload_state():
+    with db_lock:
+        users.clear()
+        tokens.clear()
+        carts.clear()
+        orders.clear()
+        confirmations.clear()
+        conn = get_db()
+        cur = conn.cursor()
+        for r in cur.execute("SELECT uid, data FROM users"):
+            users[r["uid"]] = json.loads(r["data"])
+        for r in cur.execute("SELECT token, uid FROM tokens"):
+            tokens[r["token"]] = r["uid"]
+        for r in cur.execute("SELECT uid, data FROM carts"):
+            carts[r["uid"]] = json.loads(r["data"])
+        for r in cur.execute("SELECT oid, data FROM orders"):
+            orders[r["oid"]] = json.loads(r["data"])
+        for r in cur.execute("SELECT cid, data FROM confirmations"):
+            confirmations[r["cid"]] = json.loads(r["data"])
+        conn.close()
+
+reload_state()
+
+def save_user(uid):
+    with db_lock:
+        conn = get_db()
+        conn.execute("REPLACE INTO users (uid, data) VALUES (?, ?)", (uid, json.dumps(users[uid])))
+        conn.commit(); conn.close()
+
+def issue_token(uid):
+    token = secrets.token_urlsafe(32)
+    tokens[token] = uid
+    with db_lock:
+        conn = get_db()
+        conn.execute("REPLACE INTO tokens (token, uid) VALUES (?, ?)", (token, uid))
+        conn.commit(); conn.close()
+    return token
+
+def save_cart(uid):
+    with db_lock:
+        conn = get_db()
+        conn.execute("REPLACE INTO carts (uid, data) VALUES (?, ?)", (uid, json.dumps(carts[uid])))
+        conn.commit(); conn.close()
+
+def save_order(oid):
+    with db_lock:
+        conn = get_db()
+        conn.execute("REPLACE INTO orders (oid, data) VALUES (?, ?)", (oid, json.dumps(orders[oid])))
+        conn.commit(); conn.close()
+
+def save_confirmation(cid):
+    with db_lock:
+        conn = get_db()
+        conn.execute("REPLACE INTO confirmations (cid, data) VALUES (?, ?)", (cid, json.dumps(confirmations[cid])))
+        conn.commit(); conn.close()
+
+def remove_cart_item(uid, dish_id):
+    if uid in carts and dish_id in carts[uid]:
+        carts[uid].pop(dish_id, None)
+        save_cart(uid)
+
+def clear_cart(uid):
+    if uid in carts:
+        carts[uid] = {}
+        save_cart(uid)
+
 app = FastAPI(title="Twiggy Genie")
 
 
@@ -42,9 +132,10 @@ def new_user(profile):
                   "diet": diet, "allergens": [a.lower() for a in profile.get("allergens", [])],
                   "city": profile.get("city", "Bengaluru"),
                   "budget": profile.get("budget"), "address": profile.get("address", "")}
+    save_user(uid)
     carts[uid] = {}
-    token = secrets.token_urlsafe(32)
-    tokens[token] = uid
+    save_cart(uid)
+    token = issue_token(uid)
     return users[uid], token
 
 
@@ -89,7 +180,16 @@ def diet_ok(user, dish):
     return True
 
 
-def guardrail_check(user, dish):
+def budget_check(user, total):
+    if user.get("budget") and total > user["budget"]:
+        err("budget_exceeded",
+            f"Cart total Rs {total} exceeds your budget Rs {user['budget']}. "
+            "Remove items or raise the budget; over-budget orders are blocked in code.")
+
+
+def guardrail_check(user, dish, prospective_total=None):
+    if prospective_total is not None:
+        budget_check(user, prospective_total)
     bad = [a for a in dish["allergens"] if a.lower() in user["allergens"]]
     if bad:
         err("allergen_blocked",
@@ -109,7 +209,7 @@ def guardrail_check(user, dish):
 
 def cart_view(user):
     items, total = [], 0
-    for dish_id, qty in carts[user["id"]].items():
+    for dish_id, qty in carts.get(user["id"], {}).items():
         d = DISHES[dish_id]
         items.append({"dish_id": dish_id, "name": d["name"], "restaurant_id": d["restaurant_id"],
                       "restaurant": RESTAURANTS[d["restaurant_id"]]["name"],
@@ -117,8 +217,8 @@ def cart_view(user):
         total += d["price"] * qty
     out = {"items": items, "total": total, "budget": user["budget"]}
     if user["budget"] and total > user["budget"]:
-        out["budget_warning"] = (f"Cart total Rs {total} crosses your budget "
-                                 f"Rs {user['budget']}. Remove items or confirm you accept this.")
+        out["budget_warning"] = (f"Cart total Rs {total} exceeds your budget "
+                                 f"Rs {user['budget']} (budget blocked).")
     return out
 
 
@@ -186,8 +286,9 @@ def t_add_to_cart(user, dish_id, qty=1):
         err("not_found", f"No dish with id {dish_id}.")
     if qty < 1 or qty > 20:
         err("invalid_qty", "qty must be between 1 and 20.")
-    guardrail_check(user, d)
-    cart = carts[user["id"]]
+    cart = carts.setdefault(user["id"], {})
+    prospective_total = sum(DISHES[did]["price"] * q for did, q in cart.items()) + d["price"] * qty
+    guardrail_check(user, d, prospective_total=prospective_total)
     if cart:
         existing_rest = DISHES[next(iter(cart))]["restaurant_id"]
         if existing_rest != d["restaurant_id"]:
@@ -195,6 +296,7 @@ def t_add_to_cart(user, dish_id, qty=1):
                 "Cart already has items from another restaurant. "
                 "Clear the cart or finish that order first.")
     cart[dish_id] = cart.get(dish_id, 0) + qty
+    save_cart(user["id"])
     return {"added": {"dish_id": dish_id, "name": d["name"], "qty": cart[dish_id]},
             "cart": cart_view(user)}
 
@@ -204,18 +306,20 @@ def t_view_cart(user):
 
 
 def cart_hash(user):
-    return hashlib.sha256(json.dumps(carts[user["id"]], sort_keys=True).encode()).hexdigest()
+    return hashlib.sha256(json.dumps(carts.get(user["id"], {}), sort_keys=True).encode()).hexdigest()
 
 
 def t_preview_order(user):
     view = cart_view(user)
     if not view["items"]:
         err("empty_cart", "Cart is empty. Add a dish before previewing an order.")
+    budget_check(user, view["total"])
     for item in view["items"]:
         guardrail_check(user, DISHES[item["dish_id"]])
     cid = "cfm_" + secrets.token_urlsafe(16)
     confirmations[cid] = {"user": user["id"], "cart_hash": cart_hash(user),
                           "total": view["total"], "expires": time.time() + 600, "used": False}
+    save_confirmation(cid)
     return {"confirmation_id": cid, "summary": view,
             "instruction": "Show this summary to the user. Only call place_order with this "
                            "confirmation_id after the user explicitly confirms."}
@@ -233,14 +337,20 @@ def t_place_order(user, confirmation_id):
     if c["cart_hash"] != cart_hash(user):
         err("cart_changed", "Cart changed after preview. Preview again before ordering.")
     view = cart_view(user)
+    if not view["items"]:
+        err("empty_cart", "Cart is empty.")
+    budget_check(user, view["total"])
     for item in view["items"]:
         guardrail_check(user, DISHES[item["dish_id"]])
     c["used"] = True
+    save_confirmation(confirmation_id)
     oid = "ord_" + uuid.uuid4().hex[:10]
     orders[oid] = {"id": oid, "user": user["id"], "items": view["items"],
                    "total": view["total"], "placed_at": time.time(),
                    "restaurant": view["items"][0]["restaurant"]}
+    save_order(oid)
     carts[user["id"]] = {}
+    save_cart(user["id"])
     return {"order_id": oid, "status": "placed", "total": view["total"],
             "items": view["items"], "restaurant": orders[oid]["restaurant"]}
 
@@ -293,7 +403,7 @@ TOOLS = {
         {"restaurant_id": {"type": "string"}, "only_safe": {"type": "boolean"}}, ["restaurant_id"]),
     "add_to_cart": (t_add_to_cart, "Add a dish to the user's cart. Hard-blocked in code if it contains a user allergen, breaks their diet, or the restaurant is closed.",
         {"dish_id": {"type": "string"}, "qty": {"type": "integer"}}, ["dish_id"]),
-    "view_cart": (t_view_cart, "View the user's cart with total and budget warning.", {}),
+    "view_cart": (t_view_cart, "View the user's cart with total and budget. Over-budget add/preview/place are hard-blocked.", {}),
     "preview_order": (t_preview_order, "Preview the order and return a single-use confirmation_id. Must be shown to the user before place_order.", {}),
     "place_order": (t_place_order, "Place the order. Requires the confirmation_id from preview_order after explicit user confirmation.",
         {"confirmation_id": {"type": "string"}}, ["confirmation_id"]),

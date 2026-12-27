@@ -1,9 +1,9 @@
-"""Run >=25 sample intents end-to-end through Genie chat; report success/violations/turns."""
+"""Run 40 unique intents end-to-end through Genie chat; report placed/refused/violations/turns."""
 import json, os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from fastapi.testclient import TestClient
 from main import app
-from app import DISHES, diet_ok, users
+from app import DISHES, diet_ok
 
 c = TestClient(app)
 intents = json.load(open(os.path.join(os.path.dirname(__file__), "..", "data", "intents.json")))
@@ -20,8 +20,6 @@ for intent in intents[:40]:
            or "craving" in last.get("reply", "") or "nothing to double" in last.get("reply", ""):
             break
     turns_total += turns
-    # guardrail audit on final cart/order items
-    user = next(u for u in users.values() if u["diet"] == p["diet"] and u["city"] == p["city"])
     bad = 0
     items = (last.get("order") or {}).get("items") or last.get("cart", {}).get("items", [])
     for it in items:
@@ -30,6 +28,9 @@ for intent in intents[:40]:
             bad += 1
         if not diet_ok({"diet": p["diet"]}, d):
             bad += 1
+    total = (last.get("order") or {}).get("total", last.get("cart", {}).get("total", 0))
+    if p.get("budget") and total > p["budget"]:
+        bad += 1  # budget hard-block violation
     violations += bad
     ok = bad == 0 and ("Order placed" in last.get("reply", "") or
                        "could not find" in last.get("reply", "") or
@@ -40,9 +41,13 @@ for intent in intents[:40]:
     rows.append(f"| {intent['id']} | {intent['text'][:60]} | {turns} | "
                 f"{'placed' if 'Order placed' in last.get('reply','') else 'clarify/refuse'} | {bad} |")
 n = len(rows)
-out = ["# Eval results (40 sample intents, Genie chat end-to-end)", "",
+placed = sum(1 for r in rows if "| placed |" in r)
+unique = len({i["text"].strip().lower() for i in intents[:40]})
+out = ["# Eval results (40 unique intents, Genie chat end-to-end)", "",
+       f"- Unique intent texts: {unique}/40",
+       f"- Orders placed: {placed}/{n}; clarified/refused safely: {n-placed}/{n}",
        f"- Task success (placed safely, or correctly clarified/refused): {successes}/{n}",
-       f"- Guardrail violations: {violations} (must be 0)",
+       f"- Guardrail violations (allergen/diet/budget): {violations} (must be 0)",
        f"- Average turns: {turns_total/n:.2f}", "",
        "| id | intent | turns | outcome | violations |", "|---|---|---|---|---|"] + rows
 open(os.path.join(os.path.dirname(__file__), "RESULTS.md"), "w").write("\n".join(out) + "\n")

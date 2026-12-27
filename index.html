@@ -43,11 +43,37 @@ function renderCart(c){const el=document.getElementById('cart');
  if(!c||!c.items.length){el.textContent='Empty';return;}
  el.innerHTML=c.items.map(i=>`${i.qty}× ${i.name} — Rs ${i.line_total}`).join('<br>')
   +`<hr><b>Total Rs ${c.total}</b>`+(c.budget_warning?`<br>⚠️ ${c.budget_warning}`:'');}
+
+window.addEventListener('DOMContentLoaded', async ()=>{
+ const savedToken=localStorage.getItem('twiggy_token');
+ const savedProfile=localStorage.getItem('twiggy_profile');
+ if(savedToken){
+  token=savedToken;
+  if(savedProfile){
+   try{
+    const p=JSON.parse(savedProfile);
+    if(p.diet)document.getElementById('diet').value=p.diet;
+    if(p.city)document.getElementById('city').value=p.city;
+    if(p.budget)document.getElementById('budget').value=p.budget;
+    if(p.allergens)document.getElementById('allergens').value=Array.isArray(p.allergens)?p.allergens.join(', '):p.allergens;
+   }catch(e){}
+  }
+  add('bot','Restored previous session (token & profile) from localStorage. Welcome back!');
+  try{
+   const r=await fetch('/mcp',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'view_cart',arguments:{}}})});
+   const j=await r.json();
+   if(j.result&&j.result.structuredContent&&!j.result.isError){renderCart(j.result.structuredContent);}else{localStorage.removeItem('twiggy_token');localStorage.removeItem('twiggy_profile');token=null;}
+  }catch(e){}
+ }
+});
+
 async function start(){
  const body={diet:diet.value,city:city.value,budget:+budget.value||null,
   allergens:allergens.value.split(',').map(s=>s.trim()).filter(Boolean)};
  const r=await fetch('/api/eval/token',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
  const j=await r.json();token=j.token;
+ localStorage.setItem('twiggy_token',token);
+ localStorage.setItem('twiggy_profile',JSON.stringify(body));
  add('bot',`Hi! Profile set: ${body.diet}, allergens ${body.allergens.join(', ')||'none'}, ${body.city}, budget Rs ${body.budget}. What are you craving?`);
 }
 async function send(){

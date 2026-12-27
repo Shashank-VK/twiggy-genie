@@ -6,7 +6,7 @@
    "id": "F1",
    "name": "guardrails",
    "status": "passing",
-   "evidence": "pytest allergen/diet blocked"
+   "evidence": "pytest allergen/diet/budget hard blocks"
   },
   {
    "id": "F2",
@@ -48,13 +48,43 @@
    "id": "F8",
    "name": "evals-40",
    "status": "passing",
-   "evidence": "40/40 0 violations"
+   "evidence": "40 unique intents, 28 placed, 0 violations"
   },
   {
    "id": "F9",
    "name": "live-deploy",
    "status": "blocked",
    "evidence": "HF PRO; Vercel not connected; Render/Railway login needed"
+  },
+  {
+   "id": "F10",
+   "name": "budget-hard-block",
+   "status": "passing",
+   "evidence": "pytest budget add/preview/place blocked, cart unchanged"
+  },
+  {
+   "id": "F11",
+   "name": "sqlite-persistence",
+   "status": "passing",
+   "evidence": "reload_state test + 2-process restart track ord proof"
+  },
+  {
+   "id": "F12",
+   "name": "unique-evals-40",
+   "status": "passing",
+   "evidence": "40 unique, 28 placed 12 clarify/refuse 0 violations avg2.45"
+  },
+  {
+   "id": "F13",
+   "name": "random-salt",
+   "status": "passing",
+   "evidence": "salt uniqueness + login/wrong-password tests"
+  },
+  {
+   "id": "F14",
+   "name": "guest-localstorage",
+   "status": "passing",
+   "evidence": "localStorage get/set test + stale-token clear"
   }
  ]
 }

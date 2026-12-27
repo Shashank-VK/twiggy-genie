@@ -4,7 +4,7 @@ No LLM key needed to demo; every action goes through call_tool so guardrails
 in the tool layer apply identically to Genie and external MCP clients.
 """
 import re
-from app import DISHES, RESTAURANTS, ToolError, call_tool, cart_view, diet_ok
+from app import DISHES, RESTAURANTS, ToolError, call_tool, cart_view, diet_ok, remove_cart_item
 
 CUISINES = sorted({r["cuisine"] for r in RESTAURANTS.values()}, key=len, reverse=True)
 DISH_WORDS = ["dosa", "biryani", "paneer", "pizza", "burger", "pasta", "noodles", "momos",
@@ -96,8 +96,7 @@ def run_agent(user, message, state):
             want = swap.group(1) or swap.group(2)
             cart = cart_view(user)
             if cart["items"]:
-                from app import carts
-                carts[user["id"]].pop(cart["items"][-1]["dish_id"], None)
+                remove_cart_item(user["id"], cart["items"][-1]["dish_id"])
             dish = find_dish(user, want)
             if not dish:
                 return reply(f"I could not find a safe {want} dish for your profile in "

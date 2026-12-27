@@ -1,9 +1,9 @@
 """Routes: auth, eval token, MCP Streamable HTTP, Genie chat, UI."""
-import hashlib, hmac, json, os
+import hashlib, hmac, json, os, secrets
 from fastapi import Header, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse
-from app import TOOLS, ToolError, app, auth, call_tool, new_user, users
+from app import TOOLS, ToolError, app, auth, call_tool, issue_token, new_user, users
 from agent import run_agent
 
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"],
@@ -13,8 +13,27 @@ app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"],
 sessions = {}
 
 
-def pw_hash(pw, salt="twiggy"):
-    return hashlib.pbkdf2_hmac("sha256", pw.encode(), salt.encode(), 60_000).hex()
+def pw_hash(pw):
+    salt = secrets.token_bytes(16)
+    salt_hex = salt.hex()
+    h = hashlib.pbkdf2_hmac("sha256", pw.encode(), salt, 60_000).hex()
+    return f"{salt_hex}${h}"
+
+
+def pw_verify(pw, stored):
+    if not stored:
+        return False
+    if "$" in stored:
+        try:
+            salt_hex, hash_hex = stored.split("$", 1)
+            salt = bytes.fromhex(salt_hex)
+            h = hashlib.pbkdf2_hmac("sha256", pw.encode(), salt, 60_000).hex()
+            return hmac.compare_digest(h, hash_hex)
+        except Exception:
+            return False
+    else:
+        legacy_hash = hashlib.pbkdf2_hmac("sha256", pw.encode(), b"twiggy", 60_000).hex()
+        return hmac.compare_digest(legacy_hash, stored)
 
 
 @app.exception_handler(ToolError)
@@ -48,11 +67,8 @@ async def login(req: Request):
     body = await req.json()
     for u in users.values():
         if u.get("email") == body.get("email") and u.get("password_hash") and \
-                hmac.compare_digest(u["password_hash"], pw_hash(body.get("password", ""))):
-            from app import tokens
-            import secrets
-            token = secrets.token_urlsafe(32)
-            tokens[token] = u["id"]
+                pw_verify(body.get("password", ""), u.get("password_hash")):
+            token = issue_token(u["id"])
             return {"token": token, "user": {"id": u["id"], "name": u["name"],
                     "diet": u["diet"], "allergens": u["allergens"], "city": u["city"],
                     "budget": u["budget"], "address": u["address"]}}
@@ -89,6 +105,11 @@ async def mcp_info():
             "protocol": "JSON-RPC 2.0 over POST /mcp",
             "auth": "Bearer token from POST /api/eval/token or login",
             "tools": [t["name"] for t in tool_schemas()]}
+
+
+@app.options("/mcp")
+async def mcp_options():
+    return {}
 
 
 @app.post("/mcp")

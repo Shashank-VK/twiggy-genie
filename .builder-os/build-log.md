@@ -5,3 +5,4 @@
 - Repo: github.com/Shashank-VK/twiggy-genie public.
 - Deploy blocked: HF Gradio now PRO; Vercel connector not connected; Render/Railway need his login.
   Prefer Render/Railway single instance (in-memory state).
+- Hardening v2 27 Dec evening: budget HARD block, SQLite persistence, 40 unique evals (28 placed/12 clarify-refuse/0 violations/avg 2.45), random PBKDF2 salt, guest localStorage. opencode primary (smoke OK), 2 audit/intent subagents. pytest 15 passed, init.sh exit 0, secret-scan source PASS. Restart proof: order placed in process1, tracked in process2 same DB. Not deployed/submitted.
