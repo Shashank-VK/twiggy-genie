@@ -1,0 +1,60 @@
+{
+ "single_active_feature": null,
+ "passing_requires_evidence": true,
+ "features": [
+  {
+   "id": "F1",
+   "name": "guardrails",
+   "status": "passing",
+   "evidence": "pytest allergen/diet blocked"
+  },
+  {
+   "id": "F2",
+   "name": "mcp-8-tools",
+   "status": "passing",
+   "evidence": "tools/list exact"
+  },
+  {
+   "id": "F3",
+   "name": "eval-token",
+   "status": "passing",
+   "evidence": "local curl order"
+  },
+  {
+   "id": "F4",
+   "name": "confirmation",
+   "status": "passing",
+   "evidence": "single-use test"
+  },
+  {
+   "id": "F5",
+   "name": "commerce",
+   "status": "passing",
+   "evidence": "search/menu/cart/track/reorder"
+  },
+  {
+   "id": "F6",
+   "name": "auth-profile",
+   "status": "passing",
+   "evidence": "routes"
+  },
+  {
+   "id": "F7",
+   "name": "genie-ui",
+   "status": "passing",
+   "evidence": "chat test"
+  },
+  {
+   "id": "F8",
+   "name": "evals-40",
+   "status": "passing",
+   "evidence": "40/40 0 violations"
+  },
+  {
+   "id": "F9",
+   "name": "live-deploy",
+   "status": "blocked",
+   "evidence": "HF PRO; Vercel not connected; Render/Railway login needed"
+  }
+ ]
+}
